@@ -1,0 +1,52 @@
+# TypelessCoreAI
+
+TypelessCoreAI 是 macOS 選單列語音聽寫 App。按下快捷鍵開始錄音。停止錄音後，App 會把辨識結果貼到游標位置。
+
+## 辨識引擎
+
+| 引擎 | 需求 |
+| --- | --- |
+| macOS 原生語音辨識（預設） | macOS 13 以上。macOS 26 以上在語系與系統語音資源可用時會優先使用新 Speech API。 |
+| Breeze-ASR-25 Core AI | Apple Silicon、macOS 27 以上及本機模型檔。支援中文，單段錄音最多 30 秒。 |
+
+App 的建置與聽寫不需要 Python。Breeze-ASR-25 Core AI 的模型匯出流程使用 Python。
+
+## 開始使用
+
+1. 從 [Releases](../../releases) 下載 TypelessCoreAI 的 DMG。
+2. 將 App 拖到「應用程式」。
+3. 啟動 App。依提示授權麥克風、語音辨識、輔助使用和輸入監控。
+4. 在要輸入文字的欄位點一下。
+5. 按右 Option 開始錄音。再按一次右 Option 停止錄音。
+
+可在「偏好設定 → 一般」更改快捷鍵、切換按住模式或關閉浮動指示器。按 Esc 可取消目前工作。辨識後可使用自訂錯詞對照、過濾猶豫詞或啟用 Apple Intelligence 標點整理。聽寫結果可從歷史記錄複製。
+
+### 啟用 Breeze-ASR-25 Core AI
+
+將 `Breeze-ASR-25_float16.aimodel` 放在 `~/.local/share/typelessmlx/coreai-prototype/`。模型約 2.9 GiB。依下方匯出流程備妥 Breeze tokenizer。開啟「偏好設定 → 模型」，選擇 Breeze-ASR-25 Core AI。
+
+已有模型檔的使用者可沿用原路徑。舊版模型選擇若已移除，App 會在啟動時改用 macOS 原生語音辨識。[模型匯出流程](docs/explain/2026-11-30-breeze-core-ai-validation.html)
+
+## 從原始碼建置
+
+使用包含 macOS 26 SDK 的 Xcode。打包 Core AI 助手需要 Apple Silicon、macOS 27 與 Xcode 27。
+
+```bash
+./scripts/test-upgrade.sh
+./build-app.sh
+```
+
+App 和 DMG 會產生在 `build/`。使用 `./build-app.sh --install` 安裝到 `/Applications/TypelessCoreAI.app`。可用 `SIGN_IDENTITY` 指定固定的 Apple 簽章身分。臨時驗證可使用 `./build-app.sh --allow-adhoc`。
+
+App 保留既有 bundle ID，以沿用原有偏好設定。從舊版升級時，先結束 TypelessMLX。若曾啟用舊版登入啟動，請關閉舊版的登入項目，再從新 App 設定。日誌位於 `~/Library/Logs/TypelessCoreAI/`。
+
+## 架構與日誌
+
+`HotkeyManager` 接收全域快捷鍵。`AudioRecorder` 將音訊錄成 WAV。`SpeechStreamer` 使用 macOS Speech API。`CoreAITranscriber` 呼叫套件內的 Breeze 助手。`TextPaster` 將結果貼入目標 App。
+
+若重新建置後需要再次核准輔助使用或輸入監控，請使用固定的 Apple 簽章身分，並從相同的 App 安裝路徑啟動。
+
+## 致謝
+
+- [MediaTek Research](https://huggingface.co/MediaTek-Research/Breeze-ASR-25)
+- [Apple Core AI Models](https://github.com/apple/coreai-models)
