@@ -25,7 +25,32 @@ App 的建置與聽寫不需要 Python。Breeze-ASR-25 Core AI 的模型匯出�
 
 開啟「偏好設定 → 模型」。選擇 **Breeze-ASR-25 Core AI**。按「下載模型」。App 會從 Hugging Face 下載約 2.9 GiB 的模型和 tokenizer，驗證後自動安裝。看到「模型已就緒」後即可使用。
 
+App 優先使用本機的鍵值快取模型，其次是原有拆分模型。一般下載流程提供單體模型。
+
+如需自行產生鍵值快取模型，請先透過 App 下載 tokenizer。在已套用 `scripts/coreai/breeze.patch` 的 Core AI helper 原始碼目錄執行下列命令。匯出的資產約佔 3 GiB。首次使用需要額外空間來準備模型。
+
+```sh
+uv run --python 3.12 --with torch==2.9.0 models/whisper/export.py --split-breeze --kv-cache \
+  --output-dir "$HOME/.local/share/typelessmlx/coreai-prototype"
+```
+
+若要試用 GPU 快速模式，在同一命令加上 `--short-window`。App 會將這組模型保持在記憶體內。準備完成後，錄音在 15 秒內會使用 GPU 快速模式。其他錄音會使用 30 秒視窗。請保留一組 30 秒模型供備援。
+
+快速模式的資產另佔約 3 GiB。縮短視窗可能改變部分錄音的轉寫文字。若要停用，將 `Breeze-ASR-25_split_kv_15s_float16` 移出模型目錄，再重啟 App。
+
 已有模型和 tokenizer 的使用者可直接使用原有檔案。舊版模型選擇若已移除，App 會在啟動時改用 macOS 原生語音辨識。[模型下載頁](https://huggingface.co/schsu/breeze-asr-25-coreai-fp16) · [模型匯出流程](docs/explain/2026-11-30-breeze-core-ai-validation.html)
+
+## 辨識速度
+
+1.1.0 用三項改動把 Breeze Core AI 的辨識時間從約 33 秒降到 1 秒以內：
+
+1. **拆分模型。** 編碼器與解碼器分成兩個 `.aimodel`。解碼每一個字元時重用同一份編碼結果，不再重算。同一段音檔從 79.4 秒降到 7.0 秒。
+2. **常駐 GPU helper。** App 啟動時預先載入模型並保持在記憶體內。不再每次辨識都重新載入。
+3. **15 秒固定視窗加鍵值快取。** 短錄音走 15 秒視窗的 float16 模型，固定輸入形狀讓 GPU 可以排程，注意力資料也可快取。編碼器要處理的範圍因此縮小一半。
+
+六段測試音檔在 Apple M4 Pro 上的暖機中位數為 0.331 至 0.795 秒，比舊的 MLX 版本快 11.8% 至 45.7%，輸出文字相同。錄音超過 15 秒、helper 未就緒或快速辨識超過 5 秒時，App 會改用 30 秒模型。
+
+[實測數據與方法](docs/explain/2026-11-30-breeze-coreai-faster-than-mlx.html)
 
 ## 從原始碼建置
 
