@@ -16,6 +16,14 @@ final class CoreAITranscriber {
         .appendingPathComponent(".cache/huggingface/hub/models--MediaTek-Research--Breeze-ASR-25/snapshots/cffe7ccb404d025296a00758d0a33468bec3a9d0")
     static var helperURL: URL? { Bundle.main.url(forAuxiliaryExecutable: "typeless-coreai") }
 
+    static let aneAssets: URL? = {
+        let root = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent(".local/share/typelessmlx/ane-experiment", isDirectory: true)
+        let paths = ["front.aimodel/main.mlirb", "tail.aimodel/main.mlirb",
+                     "layer/program.mil", "layer/weights.bin", "libTypelessANE.dylib"]
+        return paths.allSatisfy { CoreAIModelAssets.isPresent(root.appendingPathComponent($0)) } ? root : nil
+    }()
+
     private var process: Process?
     private var cancelled = false
     private var fastWorker: CoreAIFastWorker?
@@ -50,9 +58,17 @@ final class CoreAITranscriber {
     }
 
     func prewarmFastWorker() {
+        if fastWorker?.hasExited == true { fastWorker = nil }
         guard fastWorker == nil, Self.preparationError == nil, let helperURL = Self.helperURL,
               let split = Self.splitAssets(in: Self.shortSplitDirectory) else { return }
-        fastWorker = try? CoreAIFastWorker(helperURL: helperURL, encoder: split.encoder, decoder: split.decoder)
+        let localWorker = Self.aneAssets?.appendingPathComponent("speech-recognizer")
+        let executable = localWorker.flatMap {
+            FileManager.default.isExecutableFile(atPath: $0.path) ? $0 : nil
+        } ?? helperURL
+        fastWorker = try? CoreAIFastWorker(helperURL: executable, encoder: split.encoder, decoder: split.decoder)
+        if fastWorker == nil, Self.aneAssets != nil {
+            logInfo("Breeze", "ANE experimental worker could not start")
+        }
     }
 
     func stopFastWorker() {
@@ -70,6 +86,18 @@ final class CoreAITranscriber {
         return nil
     }
 
+    static func recognitionTimeout(for audioURL: URL) -> Int {
+        // Keep the original allowance for each additional 30 seconds of audio.
+        guard let duration = audioDuration(at: audioURL), duration > 30 else { return 300 }
+        return Int(ceil(duration / 30)) * 300
+    }
+
+    private static func audioDuration(at url: URL) -> TimeInterval? {
+        guard let audio = try? AVAudioFile(forReading: url),
+              audio.length > 0, audio.fileFormat.sampleRate > 0 else { return nil }
+        return Double(audio.length) / audio.fileFormat.sampleRate
+    }
+
     func transcribe(
         audioURL: URL,
         helperURL: URL? = CoreAITranscriber.helperURL,
@@ -85,8 +113,8 @@ final class CoreAITranscriber {
             return
         }
         if modelURL == nil, helperURL == Self.helperURL, let fastWorker, fastWorker.isReady,
-           let audio = try? AVAudioFile(forReading: audioURL),
-           audio.length > 0, Double(audio.length) / audio.fileFormat.sampleRate <= 15 {
+           let duration = Self.audioDuration(at: audioURL),
+           Self.aneAssets == nil ? duration <= 15 : duration < 30 {
             fastWorker.transcribe(audioURL: audioURL) { result in
                 switch result {
                 case .success:
@@ -131,7 +159,7 @@ final class CoreAITranscriber {
             child.waitUntilExit()
             let result: Result<String, Error>
             if child.terminationStatus != 0 {
-                result = .failure(TranscriptionError("Core AI 無法完成辨識。請試用較短的錄音。狀態碼 \(child.terminationStatus)"))
+                result = .failure(TranscriptionError("Core AI 無法完成辨識。可從歷史重試。狀態碼 \(child.terminationStatus)"))
             } else if let text = Self.transcript(from: data) {
                 result = .success(text)
             } else {
@@ -183,11 +211,17 @@ private final class CoreAIFastWorker {
     private var deadline: DispatchWorkItem?
     private(set) var isReady = false
     var isBusy: Bool { pending != nil }
+    var hasExited: Bool { !process.isRunning }
 
     init(helperURL: URL, encoder: URL, decoder: URL) throws {
         let output = Pipe()
         process.executableURL = helperURL
         process.arguments = ["--breeze-worker", "--model", decoder.path, "--encoder-model", encoder.path]
+        if let assets = CoreAITranscriber.aneAssets {
+            var environment = ProcessInfo.processInfo.environment
+            environment["TYPELESS_ANE_ASSETS"] = assets.path
+            process.environment = environment
+        }
         process.standardInput = input
         process.standardOutput = output
         process.standardError = FileHandle.nullDevice
@@ -195,7 +229,7 @@ private final class CoreAIFastWorker {
             throw WorkerError.unavailable
         }
         try process.run()
-        armTimeout(seconds: 45)
+        armTimeout(seconds: CoreAITranscriber.aneAssets == nil ? 45 : 90)
 
         let child = process
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
@@ -231,7 +265,7 @@ private final class CoreAIFastWorker {
             return
         }
         pending = completion
-        armTimeout(seconds: 5)
+        armTimeout(seconds: CoreAITranscriber.aneAssets == nil ? 5 : 20)
         do {
             var data = try JSONEncoder().encode(["path": audioURL.path])
             data.append(10)
@@ -242,12 +276,13 @@ private final class CoreAIFastWorker {
     }
 
     func cancel() {
+        let interrupt = isBusy || !isReady
         deadline?.cancel()
         deadline = nil
         pending = nil
         isReady = false
         try? input.fileHandleForWriting.close()
-        if process.isRunning { process.terminate() }
+        if interrupt, process.isRunning { process.terminate() }
     }
 
     private func receive(_ response: Response) {

@@ -7,7 +7,7 @@ TypelessCoreAI 是 macOS 選單列語音聽寫 App。按下快捷鍵開始錄音
 | 引擎 | 需求 |
 | --- | --- |
 | macOS 原生語音辨識（預設） | macOS 13 以上。macOS 26 以上在語系與系統語音資源可用時會優先使用新 Speech API。 |
-| Breeze-ASR-25 Core AI | Apple Silicon、macOS 27 以上及本機模型檔。支援中文，單段錄音最多 30 秒。 |
+| Breeze-ASR-25 Core AI | Apple Silicon、macOS 27 以上及本機模型檔。支援中文。錄音超過 30 秒時會分段辨識。 |
 
 App 的建置與聽寫不需要 Python。Breeze-ASR-25 Core AI 的模型匯出流程使用 Python。
 
@@ -23,22 +23,28 @@ App 的建置與聽寫不需要 Python。Breeze-ASR-25 Core AI 的模型匯出�
 
 ### 啟用 Breeze-ASR-25 Core AI
 
-開啟「偏好設定 → 模型」。選擇 **Breeze-ASR-25 Core AI**。按「下載模型」。App 會從 Hugging Face 下載約 2.9 GiB 的模型和 tokenizer，驗證後自動安裝。看到「模型已就緒」後即可使用。
+開啟「偏好設定 → 模型」。選擇 **Breeze-ASR-25 Core AI**。按「下載模型」。App 會從 Hugging Face 下載約 5.8 GiB 的模型和 tokenizer，驗證每個檔案的 SHA-256 後自動安裝。看到「模型已就緒」後即可使用。
 
-App 優先使用本機的鍵值快取模型，其次是原有拆分模型。一般下載流程提供單體模型。
+下載內容包含兩組鍵值快取拆分模型：15 秒視窗版供 GPU 快速模式使用，30 秒視窗版供長錄音與備援使用。兩組都已取代舊的單體模型，所以新安裝不再下載單體模型。
 
-如需自行產生鍵值快取模型，請先透過 App 下載 tokenizer。在已套用 `scripts/coreai/breeze.patch` 的 Core AI helper 原始碼目錄執行下列命令。匯出的資產約佔 3 GiB。首次使用需要額外空間來準備模型。
+如需自行匯出模型，請先透過 App 下載 tokenizer。在已套用 `scripts/coreai/breeze.patch` 的 Core AI helper 原始碼目錄執行下列命令。匯出的資產約佔 3 GiB。首次使用需要額外空間來準備模型。
 
 ```sh
 uv run --python 3.12 --with torch==2.9.0 models/whisper/export.py --split-breeze --kv-cache \
   --output-dir "$HOME/.local/share/typelessmlx/coreai-prototype"
 ```
 
-若要試用 GPU 快速模式，在同一命令加上 `--short-window`。App 會將這組模型保持在記憶體內。準備完成後，錄音在 15 秒內會使用 GPU 快速模式。其他錄音會使用 30 秒視窗。請保留一組 30 秒模型供備援。
+自行匯出 GPU 快速模式的模型時，在同一命令加上 `--short-window`。App 會將這組模型保持在記憶體內。準備完成後，錄音在 15 秒內會使用 GPU 快速模式。其他錄音會使用 30 秒視窗模型。錄音超過 30 秒時，helper 會在較安靜的位置切段，再依序合併文字。請保留一組 30 秒模型供長錄音及備援。
 
 快速模式的資產另佔約 3 GiB。縮短視窗可能改變部分錄音的轉寫文字。若要停用，將 `Breeze-ASR-25_split_kv_15s_float16` 移出模型目錄，再重啟 App。
 
 已有模型和 tokenizer 的使用者可直接使用原有檔案。舊版模型選擇若已移除，App 會在啟動時改用 macOS 原生語音辨識。[模型下載頁](https://huggingface.co/schsu/breeze-asr-25-coreai-fp16) · [模型匯出流程](docs/explain/2026-11-30-breeze-core-ai-validation.html)
+
+### ANE 混合辨識（實驗功能）
+
+安裝本機實驗資產後，短於 30 秒的錄音可使用 ANE 混合辨識。ane-native 執行 Breeze 的第 16 個編碼器層。Core AI 執行其餘層和解碼。ANE 未就緒或辨識失敗時，App 會改用 Core AI。30 秒及以上使用 Core AI。
+
+GitHub 安裝包提供實驗功能的程式。它使用另外準備的本機資產。請參考 [ANE 實驗功能設定](scripts/ane-experiment/README.md)。
 
 ## 辨識速度
 
