@@ -92,6 +92,11 @@ class AppState: ObservableObject {
             description: "Breeze-ASR-25 Core AI（macOS 27+，中文，支援長錄音）",
             modelType: CoreAITranscriber.modelType
         ),
+        SpeechModel(
+            id: "cohere-transcribe-2-mlx-8bit",
+            description: "Cohere Transcribe 2B MLX（8-bit，繁體中文）",
+            modelType: CohereTranscriber.modelType
+        ),
     ]
 
     var selectedModel: SpeechModel {
@@ -119,7 +124,7 @@ class AppState: ObservableObject {
             hotkeyKeyCode = HotkeyDefinition.defaultDefinition.keyCode
         }
         // A persisted selection may name a model that no longer exists (for
-        // example a removed TEA/Qwen3 option). `selectedModel` already falls
+        // example a removed experimental option). `selectedModel` already falls
         // back to the first entry, but leaving the stale ID in AppStorage made
         // the settings list show nothing selected. Rewrite it once instead.
         let persistedModelID = selectedModelID
