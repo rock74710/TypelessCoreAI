@@ -110,8 +110,79 @@ func testHoldReleaseDuringPreparationCancelsLateStart() {
     expect(state.release() == .stopRecording, "release after recording should stop and transcribe")
 }
 
+func testTranslationHotkeySanitization() {
+    let primary = HotkeyDefinition.defaultDefinition.keyCode
+    let disabled = HotkeyDefinition.translationDisabledKeyCode
+
+    expect(disabled == 0, "disabled translation hotkey should be key code 0")
+    expect(
+        !HotkeyDefinition.isSupportedKeyCode(disabled),
+        "the disabled sentinel must never be a real modifier"
+    )
+
+    for invalid in [-1, 0, 1, 57, 63, 1000] {
+        expect(
+            HotkeyDefinition.sanitizedTranslationKeyCode(invalid, primaryKeyCode: primary) == disabled,
+            "unsupported translation key code \(invalid) should disable the translation hotkey"
+        )
+    }
+
+    expect(
+        HotkeyDefinition.sanitizedTranslationKeyCode(primary, primaryKeyCode: primary) == disabled,
+        "the translation hotkey must not reuse the dictation hotkey"
+    )
+
+    for candidate in HotkeyDefinition.supportedDefinitions.map(\.keyCode) where candidate != primary {
+        expect(
+            HotkeyDefinition.sanitizedTranslationKeyCode(candidate, primaryKeyCode: primary) == candidate,
+            "a supported distinct key code \(candidate) should be kept"
+        )
+    }
+
+    expect(
+        HotkeyDefinition.translationDefinition(forKeyCode: disabled, primaryKeyCode: primary) == nil,
+        "a disabled translation hotkey resolves to no definition"
+    )
+    expect(
+        HotkeyDefinition.translationDefinition(forKeyCode: 54, primaryKeyCode: primary)?.keyCode == 54,
+        "Right Command should resolve while Right Option is the dictation hotkey"
+    )
+}
+
+/// Selecting a translation language with no hotkey assigned must produce a
+/// usable key, never the dictation key.
+func testDefaultTranslationKeyCode() {
+    for primary in HotkeyDefinition.supportedDefinitions.map(\.keyCode) {
+        let suggested = HotkeyDefinition.defaultTranslationKeyCode(primaryKeyCode: primary)
+        expect(suggested != primary, "the suggestion must differ from the dictation hotkey \(primary)")
+        expect(
+            HotkeyDefinition.isSupportedKeyCode(suggested),
+            "the suggestion \(suggested) must be a supported modifier"
+        )
+        expect(
+            HotkeyDefinition.sanitizedTranslationKeyCode(suggested, primaryKeyCode: primary) == suggested,
+            "the suggestion must survive sanitization"
+        )
+    }
+
+    expect(
+        HotkeyDefinition.defaultTranslationKeyCode(primaryKeyCode: 61) == 54,
+        "Right Option dictation should suggest Right Command"
+    )
+    expect(
+        HotkeyDefinition.defaultTranslationKeyCode(primaryKeyCode: 54) == 61,
+        "Right Command dictation should suggest Right Option"
+    )
+    expect(
+        HotkeyDefinition.defaultTranslationKeyCode(primaryKeyCode: 999) == 54,
+        "an invalid dictation key code still yields a usable suggestion"
+    )
+}
+
 testSupportedMappings()
 testInvalidValuesFallBackToRightOption()
+testTranslationHotkeySanitization()
+testDefaultTranslationKeyCode()
 testKeyDownAndKeyUpTransitions()
 testModifierFlagRawValueMapping()
 testHoldReleaseDuringPreparationCancelsLateStart()

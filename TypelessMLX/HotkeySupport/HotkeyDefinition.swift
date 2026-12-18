@@ -155,6 +155,41 @@ public struct HotkeyDefinition: Equatable, Sendable {
         definition(forKeyCode: keyCode) != nil
     }
 
+    /// Stored when no second hotkey is assigned.  Zero is never a supported
+    /// modifier key code, so it cannot collide with a real assignment.
+    public static let translationDisabledKeyCode = 0
+
+    /// The translation hotkey is optional and must stay distinct from the
+    /// dictation hotkey, otherwise one physical press would mean two things.
+    public static func sanitizedTranslationKeyCode(_ keyCode: Int, primaryKeyCode: Int) -> Int {
+        guard isSupportedKeyCode(keyCode), keyCode != primaryKeyCode else {
+            return translationDisabledKeyCode
+        }
+        return keyCode
+    }
+
+    /// Preference order for an automatically assigned translation hotkey.
+    /// Right-hand modifiers come first: they are the easiest to reach next to
+    /// the default Right Option dictation key.
+    public static let translationPreferenceOrder = [54, 61, 62, 60, 55, 58, 59, 56]
+
+    /// Suggests a translation hotkey when the user picks a target language and
+    /// has none assigned.  Never returns the dictation key.
+    public static func defaultTranslationKeyCode(primaryKeyCode: Int) -> Int {
+        for candidate in translationPreferenceOrder where candidate != primaryKeyCode {
+            if isSupportedKeyCode(candidate) { return candidate }
+        }
+        return translationDisabledKeyCode
+    }
+
+    /// Returns the second hotkey's definition, or `nil` when it is disabled or
+    /// conflicts with the dictation hotkey.
+    public static func translationDefinition(forKeyCode keyCode: Int, primaryKeyCode: Int) -> HotkeyDefinition? {
+        let sanitized = sanitizedTranslationKeyCode(keyCode, primaryKeyCode: primaryKeyCode)
+        guard sanitized != translationDisabledKeyCode else { return nil }
+        return definition(forKeyCode: sanitized)
+    }
+
     public static func unsupportedKeyMessage(forKeyCode keyCode: Int) -> String {
         if keyCode == capsLockKeyCode {
             return "不支援 Caps Lock，請選擇 Option、Command、Control 或 Shift"
