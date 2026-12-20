@@ -6,6 +6,24 @@ import TypelessCoreAIHotkeySupport
 import TypelessCoreAIWorkflowSupport
 import TypelessCoreAITextSupport
 
+extension View {
+    /// 設定頁說明文字一律靠左、可換行。
+    func settingsNote() -> some View {
+        self
+            .fixedSize(horizontal: false, vertical: true)
+            .multilineTextAlignment(.leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// Section footer 一律靠左、可換行，避免 macOS Form 預設置中與截斷。
+func sectionFooter(_ text: String) -> some View {
+    Text(text)
+        .fixedSize(horizontal: false, vertical: true)
+        .multilineTextAlignment(.leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
+}
+
 struct SettingsView: View {
     @EnvironmentObject var appState: AppState
     @State private var selectedTab = 0
@@ -109,6 +127,17 @@ struct GeneralSettingsTab: View {
                 Picker("模式", selection: $appState.hotkeyMode) {
                     Text("切換模式（按一下開始，再按停止）").tag("toggle")
                     Text("按住模式（按住錄音，放開停止）").tag("hold")
+                    Text("雙擊模式（快速按兩下開始，再按兩下停止）").tag("doubleTap")
+                }
+
+                if appState.hotkeyMode == "hold" {
+                    Slider(value: $appState.hotkeyMinimumPressSeconds, in: 0...1, step: 0.05) {
+                        Text("最短按壓時間")
+                    }
+                    Text("按壓短於 \(appState.hotkeyMinimumPressSeconds, specifier: "%.2f") 秒不開始錄音。設為 0 表示不設門檻。")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
 
@@ -137,13 +166,13 @@ struct GeneralSettingsTab: View {
                 .disabled(!appState.outputLanguage.requiresTranslation)
 
                 Text(appState.translationEngine.detail)
-                    .font(.caption).foregroundColor(.secondary)
+                    .font(.caption).foregroundColor(.secondary).settingsNote()
 
                 if let note = TextTranslator.availabilityNote(
                     for: appState.outputLanguage,
                     engine: appState.translationEngine
                 ) {
-                    Text(note).font(.caption).foregroundColor(.red)
+                    Text(note).font(.caption).foregroundColor(.red).settingsNote()
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
@@ -154,17 +183,17 @@ struct GeneralSettingsTab: View {
                     }
                     .buttonStyle(.link)
                     Text("系統翻譯需要先下載語言包。缺少語言包時會貼上原文。")
-                        .font(.caption).foregroundColor(.secondary)
+                        .font(.caption).foregroundColor(.secondary).settingsNote()
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
                 Text("主快捷鍵永遠輸出原文；翻譯快捷鍵輸出上方選擇的語言。")
-                    .font(.caption).foregroundColor(.secondary)
+                    .font(.caption).foregroundColor(.secondary).settingsNote()
                     .fixedSize(horizontal: false, vertical: true)
             }
 
             Section(header: Text("語音指令"),
-                    footer: Text("先選取文字，再按指令快捷鍵說出要求，例如「改短一點」。改寫未通過檢查、逾時或按 Esc 取消時，完全不會變更文件。原始選取文字會先存入歷史，可按「還原原文」取回。")) {
+                    footer: sectionFooter("先選取文字，再按指令快捷鍵說出要求，例如「改短一點」。改寫未通過檢查、逾時或按 Esc 取消時，完全不會變更文件。原始選取文字會先存入歷史，可按「還原原文」取回。")) {
                 Picker("指令快捷鍵", selection: $appState.commandHotkeyKeyCode) {
                     Text("停用").tag(HotkeyDefinition.commandDisabledKeyCode)
                     ForEach(availableCommandHotkeys, id: \.keyCode) { definition in
@@ -172,9 +201,9 @@ struct GeneralSettingsTab: View {
                     }
                 }
                 Text("建議使用 Right Control。可用的鍵不含聽寫鍵與翻譯鍵。")
-                    .font(.caption).foregroundColor(.secondary)
+                    .font(.caption).foregroundColor(.secondary).settingsNote()
                 if let note = CommandRewriter.availabilityNote() {
-                    Text(note).font(.caption).foregroundColor(.red)
+                    Text(note).font(.caption).foregroundColor(.red).settingsNote()
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -193,7 +222,7 @@ struct GeneralSettingsTab: View {
                     .onChange(of: appState.inputGainDB) { AudioRecorder.shared.setInputGainDB($0) }
                 Button("回到 0 dB") { appState.inputGainDB = 0 }
                 Text("只調整 App 音訊。下一段音訊生效；削波時請降低增益。")
-                    .font(.caption).foregroundColor(.secondary)
+                    .font(.caption).foregroundColor(.secondary).settingsNote()
             }
 
             Section("顯示") {
@@ -402,18 +431,18 @@ struct ModelSettingsTab: View {
                     #if arch(arm64)
                     Toggle("Cohere 串流辨識（實驗）", isOn: $appState.cohereStreaming)
                     Text("每 240 毫秒送出一段音訊。若串流中斷或連續說話過長，改用完整錄音。")
-                        .font(.caption).foregroundColor(.secondary)
+                        .font(.caption).foregroundColor(.secondary).settingsNote()
                     if cohereDownload.downloading {
                         ProgressView(cohereDownload.message ?? "正在準備模型").controlSize(.small)
                         Button("取消下載") { cohereDownload.cancel() }
                     } else if let problem = cohereDownload.message ?? CohereTranscriber.preparationError {
-                        Text(problem).font(.caption).foregroundColor(.secondary)
+                        Text(problem).font(.caption).foregroundColor(.secondary).settingsNote()
                         Button("下載並設定 Cohere 2B（權重約 2.57 GB）") { cohereDownload.start() }
                         Text("自動安裝所需的 Python、MLX 和工具，並從 Hugging Face 下載 8-bit 模型。")
-                            .font(.caption).foregroundColor(.secondary)
+                            .font(.caption).foregroundColor(.secondary).settingsNote()
                     } else {
                         Text("本機模型已備妥，使用 OpenCC s2tw 輸出繁體中文。")
-                            .font(.caption).foregroundColor(.secondary)
+                            .font(.caption).foregroundColor(.secondary).settingsNote()
                     }
                     #else
                     Text("Cohere MLX 需要 Apple Silicon")
@@ -426,7 +455,7 @@ struct ModelSettingsTab: View {
                                 if enabled && appState.status == .idle { CoreAITranscriber.shared.prewarmFastWorker() }
                             }
                         Text("停頓約 0.4 秒後辨識前段。暖機時沿用 Apple 預覽，停止後以完整音檔定稿。")
-                            .font(.caption).foregroundColor(.secondary)
+                            .font(.caption).foregroundColor(.secondary).settingsNote()
                     }
                     if CoreAITranscriber.aneAssets != nil {
                         Text("已設定 Breeze ANE 混合辨識（實驗功能）").font(.caption)
@@ -439,15 +468,15 @@ struct ModelSettingsTab: View {
                         }
                         Button("取消下載") { coreAIModelDownload.cancel() }
                     } else if let error = CoreAITranscriber.preparationError {
-                        Text(error).font(.caption).foregroundColor(.secondary)
+                        Text(error).font(.caption).foregroundColor(.secondary).settingsNote()
                         if CoreAITranscriber.availabilityError == nil {
                             Button("下載模型（最多約 5.8 GiB）") { coreAIModelDownload.start() }
                         }
                     } else {
-                        Text("模型已就緒").font(.caption).foregroundColor(.secondary)
+                        Text("模型已就緒").font(.caption).foregroundColor(.secondary).settingsNote()
                     }
                     if let message = coreAIModelDownload.message, !coreAIModelDownload.downloading {
-                        Text(message).font(.caption).foregroundColor(.secondary)
+                        Text(message).font(.caption).foregroundColor(.secondary).settingsNote()
                     }
                 }
             }
@@ -463,7 +492,7 @@ struct ModelSettingsTab: View {
             }
 
             Section(header: Text("文字後處理"),
-                    footer: Text("標點整理：只接受保留詞彙與數字的結果，需 macOS 26 + Apple Intelligence。\n移除猶豫詞：不需要 Apple Intelligence，所有 macOS 版本皆可使用，僅移除無語義的發音猶豫（呃、嗯、啊），不影響「那個」「就是」等詞彙。")) {
+                    footer: sectionFooter("標點整理：只接受保留詞彙與數字的結果，需 macOS 26 + Apple Intelligence。\n移除猶豫詞：不需要 Apple Intelligence，所有 macOS 版本皆可使用，僅移除無語義的發音猶豫（呃、嗯、啊），不影響「那個」「就是」等詞彙。")) {
                 Toggle("啟用標點整理", isOn: $appState.enableTextRefinement)
                     .onChange(of: appState.enableTextRefinement) { newValue in
                         if newValue, #available(macOS 26, *) {
@@ -479,6 +508,11 @@ struct ModelSettingsTab: View {
                     .foregroundColor(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Toggle("移除語音猶豫詞（呃、嗯、啊⋯）", isOn: $appState.removeFillers)
+                Toggle("中文與英數字之間自動加空格", isOn: $appState.insertCJKLatinSpace)
+                Text("只加空格，不改動任何字。片語展開、翻譯輸出與語音指令不套用。")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
 
             Section("人工錯詞對照") {
@@ -487,13 +521,13 @@ struct ModelSettingsTab: View {
             }
 
             Section(header: Text("情境感知"),
-                    footer: Text("開啟後，每次聽寫開始時讀取目前輸入欄位中游標前最多 600 字。App 只在本機從這段文字取出候選詞（可能的人名、英文字與識別字、兩到六字的中文詞），交給 macOS 原生語音辨識當提示。原文與候選詞不寫入日誌或歷史，聽寫結束即丟棄。密碼欄位與排除清單中的 App 不讀取。")) {
+                    footer: sectionFooter("開啟後，每次聽寫開始時讀取目前輸入欄位中游標前最多 600 字。App 只在本機從這段文字取出候選詞（可能的人名、英文字與識別字、兩到六字的中文詞），交給 macOS 原生語音辨識當提示。原文與候選詞不寫入日誌或歷史，聽寫結束即丟棄。密碼欄位與排除清單中的 App 不讀取。")) {
                 Toggle("讀取游標前文字作為辨識提示", isOn: $appState.enableContextAwareness)
                 if appState.selectedModel.modelType != "macos" {
                     Text("目前模型不是 macOS 原生語音辨識，此功能不會讀取文字。")
-                        .font(.caption).foregroundColor(.secondary)
+                        .font(.caption).foregroundColor(.secondary).settingsNote()
                 }
-                Text("排除的 App（一行一個 bundle ID）").font(.caption).foregroundColor(.secondary)
+                Text("排除的 App（一行一個 bundle ID）").font(.caption).foregroundColor(.secondary).settingsNote()
                 TextEditor(text: $appState.contextExcludedBundleIDsRaw)
                     .font(.body.monospaced())
                     .frame(height: 80)
@@ -504,13 +538,13 @@ struct ModelSettingsTab: View {
             }
 
             Section(header: Text("片語展開"),
-                    footer: Text("說出觸發詞，貼上預存的整段文字，例如說「我的信箱」輸出完整地址。展開的文字會逐字保留換行與網址，不送標點整理。翻譯快捷鍵不展開片語。")) {
+                    footer: sectionFooter("說出觸發詞，貼上預存的整段文字，例如說「我的信箱」輸出完整地址。展開的文字會逐字保留換行與網址，不送標點整理。翻譯快捷鍵不展開片語。")) {
                 Toggle("啟用片語展開", isOn: $appState.enableSnippets)
                 SnippetsView()
             }
 
             Section(header: Text("自訂詞典"),
-                    footer: Text("一行一個詞，macOS 原生語音辨識可使用這些詞作為辨識提示，最多 40 個詞，每詞最多 80 字元。")) {
+                    footer: sectionFooter("一行一個詞，macOS 原生語音辨識可使用這些詞作為辨識提示，最多 40 個詞，每詞最多 80 字元。")) {
                 TextEditor(text: $dictionaryTerms)
                     .font(.body.monospaced())
                     .frame(height: 80)
@@ -546,12 +580,14 @@ struct HistorySettingsTab: View {
                         value: $appState.maxHistoryCount, in: 10...200, step: 10)
                 Toggle("保存辨識失敗的錄音", isOn: $appState.retainFailedAudio)
                 Text("只存在本機。上限 24 小時、10 筆或 200 MB。關閉會立即清除。")
-                    .font(.caption).foregroundColor(.secondary)
+                    .font(.caption).foregroundColor(.secondary).settingsNote()
                 Button("立即清除救援錄音", role: .destructive) { appState.clearRecoveryAudio() }
                 Button("清除所有歷史", role: .destructive) {
                     appState.clearHistory()
                 }
             }
+
+            UsageStatisticsView().environmentObject(appState)
 
             Section("最近辨識") {
                 if appState.history.isEmpty {
@@ -568,6 +604,77 @@ struct HistorySettingsTab: View {
 }
 
 
+/// Daily dictation counts as a heat map (A-065).
+///
+/// Only counts are shown, because only counts are stored.  The grid is 12
+/// weeks wide, newest column on the right.
+private struct UsageStatisticsView: View {
+    @EnvironmentObject var appState: AppState
+    @State private var refreshToken = 0
+
+    private let weeks = 12
+
+    private var days: [UsageDay] {
+        _ = refreshToken
+        return appState.usageStore.recentDays(weeks * 7)
+    }
+
+    var body: some View {
+        Section(header: Text("使用統計"),
+                footer: sectionFooter("只記錄每日的聽寫次數、字數，以及被最短按壓門檻擋下的次數。辨識出來的文字不會寫入這份統計，資料保留 365 天，不離開這台 Mac。")) {
+            Toggle("記錄本機使用次數", isOn: $appState.collectUsageStatistics)
+
+            let month = appState.usageStore.monthTotal()
+            Text("本月：聽寫 \(month.dictations) 次、\(month.characters) 字，門檻擋下 \(month.shortPresses) 次誤觸")
+                .font(.caption)
+                .foregroundColor(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+            heatmap
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+            if let busiest = appState.usageStore.statistics.busiestDay, busiest.dictations > 0 {
+                Text("最常用的一天：\(busiest.day)，\(busiest.dictations) 次")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
+            Button("清除使用統計", role: .destructive) {
+                let cleared = appState.usageStore.clear()
+                refreshToken += 1
+                if !cleared { appState.showError("使用統計檔無法刪除，數字下次啟動會回來。") }
+            }
+        }
+    }
+
+    private var heatmap: some View {
+        let grid = days
+        let busiest = max(grid.map(\.dictations).max() ?? 0, 1)
+        return HStack(alignment: .top, spacing: 3) {
+            ForEach(0..<weeks, id: \.self) { week in
+                VStack(spacing: 3) {
+                    ForEach(0..<7, id: \.self) { weekday in
+                        let index = week * 7 + weekday
+                        cell(index < grid.count ? grid[index] : nil, busiest: busiest)
+                    }
+                }
+            }
+        }
+        .padding(.vertical, 4)
+    }
+
+    private func cell(_ day: UsageDay?, busiest: Int) -> some View {
+        let count = day?.dictations ?? 0
+        let share = Double(count) / Double(busiest)
+        return RoundedRectangle(cornerRadius: 2)
+            .fill(count == 0 ? Color.secondary.opacity(0.15)
+                             : Color.accentColor.opacity(0.25 + 0.75 * share))
+            .frame(width: 11, height: 11)
+            .help(day.map { "\($0.day)：\($0.dictations) 次、\($0.characters) 字" } ?? "")
+    }
+}
+
 private struct HistoryEntryView: View {
     @EnvironmentObject var appState: AppState
     let entry: TranscriptionEntry
@@ -576,15 +683,15 @@ private struct HistoryEntryView: View {
         VStack(alignment: .leading, spacing: 6) {
             Text(entry.text.isEmpty ? (entry.failureReason ?? "未取得文字") : entry.text)
                 .lineLimit(3).textSelection(.enabled)
-            Text(entry.delivery.description).font(.caption).foregroundColor(.secondary)
+            Text(entry.delivery.description).font(.caption).foregroundColor(.secondary).settingsNote()
             if let reason = entry.failureReason { Text(reason).font(.caption).foregroundColor(.orange) }
             HStack {
                 Text(entry.timestamp, style: .relative)
                 Text("• \(String(format: "%.1fs", entry.duration)) • \(entry.model)")
                 if let gain = entry.gainDB { Text("• \(Int(gain)) dB") }
-            }.font(.caption).foregroundColor(.secondary)
+            }.font(.caption).foregroundColor(.secondary).settingsNote()
             if entry.isCommand, !entry.originalText.isEmpty {
-                Text("指令模式原文").font(.caption).foregroundColor(.secondary)
+                Text("指令模式原文").font(.caption).foregroundColor(.secondary).settingsNote()
             }
             HStack {
                 if !entry.text.isEmpty {
@@ -640,7 +747,7 @@ private struct VocabularyRulesView: View {
                         }.controlSize(.small)
                     }
                     Text("來源歷史：" + rule.sourceHistoryID.uuidString.prefix(8))
-                        .font(.caption).foregroundColor(.secondary)
+                        .font(.caption).foregroundColor(.secondary).settingsNote()
                 }
             }
             Button("撤銷上次刪除") {
@@ -649,7 +756,7 @@ private struct VocabularyRulesView: View {
             }
             .disabled(!canUndo)
             Text("英文比對不分大小寫。中文只套用已確認的對照。每段原文只替換一次。")
-                .font(.caption).foregroundColor(.secondary)
+                .font(.caption).foregroundColor(.secondary).settingsNote()
         }
         .onAppear { refresh(); canUndo = true }
     }
@@ -671,7 +778,7 @@ private struct VocabularyRuleEditor: View {
             TextField("正確詞彙", text: $right)
             Toggle("我已確認詞彙及中文套用位置", isOn: $confirmed)
             Text("中文會比對所有符合片段。請確認這組對照不會改錯其他詞。")
-                .font(.caption).foregroundColor(.secondary)
+                .font(.caption).foregroundColor(.secondary).settingsNote()
             if let error { Text(error).foregroundColor(.red).font(.caption) }
             HStack {
                 Button("取消") { dismiss() }
@@ -699,10 +806,10 @@ private struct SnippetsView: View {
         VStack(alignment: .leading, spacing: 8) {
             if SnippetService.shared.hasUnreadableData {
                 Text("已儲存的片語無法讀取，本次啟動不展開片語。原始資料已保留，請回報後再新增。")
-                    .font(.caption).foregroundColor(.red)
+                    .font(.caption).foregroundColor(.red).settingsNote()
             }
             if snippets.isEmpty {
-                Text("還沒有片語。按「新增片語」開始。").font(.caption).foregroundColor(.secondary)
+                Text("還沒有片語。按「新增片語」開始。").font(.caption).foregroundColor(.secondary).settingsNote()
             }
             ForEach(snippets) { snippet in
                 VStack(alignment: .leading, spacing: 3) {
@@ -721,7 +828,7 @@ private struct SnippetsView: View {
                         }.controlSize(.small)
                     }
                     Text(snippet.expansion)
-                        .font(.caption).foregroundColor(.secondary)
+                        .font(.caption).foregroundColor(.secondary).settingsNote()
                         .lineLimit(3).textSelection(.enabled)
                 }
             }
@@ -771,14 +878,14 @@ private struct SnippetEditor: View {
         VStack(alignment: .leading, spacing: 12) {
             Text(draft.existingID == nil ? "新增片語" : "編輯片語").font(.headline)
             TextField("觸發詞（例：我的信箱）", text: $draft.trigger)
-            Text("展開文字").font(.caption).foregroundColor(.secondary)
+            Text("展開文字").font(.caption).foregroundColor(.secondary).settingsNote()
             TextEditor(text: $draft.expansion)
                 .font(.body.monospaced())
                 .frame(height: 120)
                 .border(Color.secondary.opacity(0.3))
             Toggle("允許中文觸發詞在句中展開", isOn: $draft.chineseBoundaryConfirmed)
             Text("整句只有觸發詞時一定會展開。勾選後，中文觸發詞出現在句子中間也會展開，請先確認不會改到其他詞。")
-                .font(.caption).foregroundColor(.secondary)
+                .font(.caption).foregroundColor(.secondary).settingsNote()
             if let error { Text(error).foregroundColor(.red).font(.caption) }
             HStack {
                 Button("取消") { dismiss() }
